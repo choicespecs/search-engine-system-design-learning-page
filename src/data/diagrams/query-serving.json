@@ -1,0 +1,39 @@
+{
+  "basic": {
+    "nodes": [
+      { "id": "query", "label": "Query", "x": 110, "y": 90, "description": "Raw search query text submitted by the client." },
+      { "id": "scan", "label": "Scan All Documents", "x": 330, "y": 90, "description": "Checks every document for the query terms — no index." },
+      { "id": "sort", "label": "Sort by Term Frequency", "x": 550, "y": 90, "description": "Naive ranking by raw count of matching terms." }
+    ],
+    "edges": [
+      { "from": "query", "to": "scan" },
+      { "from": "scan", "to": "sort" }
+    ]
+  },
+  "scaled": {
+    "nodes": [
+      { "id": "query", "label": "Query", "x": 110, "y": 90, "description": "Raw search query text submitted by the client." },
+      { "id": "tokenize", "label": "Tokenize", "x": 330, "y": 90, "description": "Splits the query into the same term units used at index time." },
+      { "id": "postings", "label": "Postings Lookup", "x": 550, "y": 55, "description": "Fetches each query term's postings list directly from the inverted index." },
+      { "id": "rank", "label": "BM25 Rank", "x": 550, "y": 165, "description": "Scores matches using term frequency, document length, and term rarity." }
+    ],
+    "edges": [
+      { "from": "query", "to": "tokenize" },
+      { "from": "tokenize", "to": "postings" },
+      { "from": "postings", "to": "rank" }
+    ]
+  },
+  "advanced": {
+    "nodes": [
+      { "id": "client", "label": "Client", "x": 110, "y": 110, "description": "Submits the search query." },
+      { "id": "broker", "label": "Broker", "x": 330, "y": 110, "description": "Fans the query out to shards, merges results, enforces a per-shard timeout." },
+      { "id": "shards", "label": "Index Shards", "x": 550, "y": 55, "description": "Each shard ranks its own local top-K matches with BM25." },
+      { "id": "ltr", "label": "Learning-to-Rank", "x": 550, "y": 165, "description": "Re-ranks the merged candidate shortlist using richer signals BM25 can't see." }
+    ],
+    "edges": [
+      { "from": "client", "to": "broker" },
+      { "from": "broker", "to": "shards" },
+      { "from": "broker", "to": "ltr" }
+    ]
+  }
+}

@@ -1,0 +1,42 @@
+{
+  "basic": {
+    "nodes": [
+      { "id": "prefix", "label": "Prefix", "x": 110, "y": 90, "description": "Partial query text typed so far." },
+      { "id": "scan", "label": "Scan Query List", "x": 330, "y": 90, "description": "Linear scan over a flat list of past queries." },
+      { "id": "sort", "label": "Sort by Count", "x": 550, "y": 90, "description": "Filters matches by prefix, then sorts by raw frequency." }
+    ],
+    "edges": [
+      { "from": "prefix", "to": "scan" },
+      { "from": "scan", "to": "sort" }
+    ]
+  },
+  "scaled": {
+    "nodes": [
+      { "id": "logs", "label": "Query Logs", "x": 110, "y": 60, "description": "Historical record of submitted queries." },
+      { "id": "batch", "label": "Batch Job", "x": 330, "y": 60, "description": "Rebuilds the trie on a periodic (e.g. nightly) cadence." },
+      { "id": "trie", "label": "Trie", "x": 550, "y": 60, "description": "Each node caches its own precomputed top-K completions." },
+      { "id": "lookup", "label": "Prefix Lookup", "x": 330, "y": 165, "description": "Traverses to the matching node and returns its cached top-K." }
+    ],
+    "edges": [
+      { "from": "logs", "to": "batch" },
+      { "from": "batch", "to": "trie" },
+      { "from": "lookup", "to": "trie" }
+    ]
+  },
+  "advanced": {
+    "nodes": [
+      { "id": "stream", "label": "Query Log Stream", "x": 110, "y": 60, "description": "Real-time stream of submitted queries." },
+      { "id": "counter", "label": "Windowed Counter", "x": 330, "y": 60, "description": "Per-prefix, time-decayed so recent volume outweighs historical volume." },
+      { "id": "trie", "label": "Trie (incremental top-K)", "x": 550, "y": 60, "description": "Affected nodes' top-K updated incrementally, not on a batch cadence." },
+      { "id": "lookup", "label": "Prefix Lookup", "x": 110, "y": 165, "description": "A user's in-progress query prefix." },
+      { "id": "router", "label": "Route by Prefix Range", "x": 330, "y": 165, "description": "Sends the lookup to the one shard owning this prefix range — no scatter-gather." },
+      { "id": "shard", "label": "Owning Shard", "x": 550, "y": 165, "description": "Serves the top-K for this prefix range directly." }
+    ],
+    "edges": [
+      { "from": "stream", "to": "counter" },
+      { "from": "counter", "to": "trie" },
+      { "from": "lookup", "to": "router" },
+      { "from": "router", "to": "shard" }
+    ]
+  }
+}

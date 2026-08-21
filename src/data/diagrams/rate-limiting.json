@@ -1,0 +1,45 @@
+{
+  "basic": {
+    "nodes": [
+      { "id": "crawler", "label": "Crawler", "x": 110, "y": 60, "description": "Sleeps a fixed delay between requests to the same host." },
+      { "id": "host", "label": "Target Host", "x": 330, "y": 60, "description": "The site being crawled." },
+      { "id": "client", "label": "API Client", "x": 110, "y": 165, "description": "Calls the search API." },
+      { "id": "api", "label": "API", "x": 330, "y": 165, "description": "In-memory request counter, resets every fixed window." }
+    ],
+    "edges": [
+      { "from": "crawler", "to": "host" },
+      { "from": "client", "to": "api" }
+    ]
+  },
+  "scaled": {
+    "nodes": [
+      { "id": "crawler", "label": "Crawler", "x": 110, "y": 60, "description": "Fetcher workers sharing one true per-host rate." },
+      { "id": "client", "label": "API Client", "x": 110, "y": 165, "description": "Calls the search API." },
+      { "id": "redis", "label": "Redis (shared state)", "x": 330, "y": 110, "description": "Atomic sliding-window counters for both per-host crawl delay and per-client API limits." },
+      { "id": "host", "label": "Target Host", "x": 550, "y": 60, "description": "The site being crawled, now rate-limited consistently across all workers." },
+      { "id": "api", "label": "API", "x": 550, "y": 165, "description": "Enforces the shared, consistent per-client limit." }
+    ],
+    "edges": [
+      { "from": "crawler", "to": "redis" },
+      { "from": "redis", "to": "host" },
+      { "from": "client", "to": "redis" },
+      { "from": "redis", "to": "api" }
+    ]
+  },
+  "advanced": {
+    "nodes": [
+      { "id": "crawler", "label": "Crawler", "x": 110, "y": 60, "description": "Fetcher workers drawing from a per-host token bucket." },
+      { "id": "bucket", "label": "Token Bucket (per host)", "x": 330, "y": 60, "description": "Refill rate matches that host's own advertised Crawl-delay." },
+      { "id": "host", "label": "Target Host", "x": 550, "y": 60, "description": "Crawled within its own stated budget, tolerating short bursts." },
+      { "id": "client", "label": "API Client", "x": 110, "y": 165, "description": "Calls the search API." },
+      { "id": "edgelimiter", "label": "Edge Rate Limiter", "x": 330, "y": 165, "description": "Tiered token buckets — stricter limits for expensive endpoint types." },
+      { "id": "api", "label": "API", "x": 550, "y": 165, "description": "Only ever sees traffic already within its tier's budget." }
+    ],
+    "edges": [
+      { "from": "crawler", "to": "bucket" },
+      { "from": "bucket", "to": "host" },
+      { "from": "client", "to": "edgelimiter" },
+      { "from": "edgelimiter", "to": "api" }
+    ]
+  }
+}

@@ -1,0 +1,44 @@
+{
+  "basic": {
+    "nodes": [
+      { "id": "client", "label": "Client", "x": 110, "y": 90, "description": "Submits a search query." },
+      { "id": "broker", "label": "Broker (pass-through)", "x": 330, "y": 90, "description": "No routing decision to make — there's only one place to send a query." },
+      { "id": "node", "label": "Single Index Node", "x": 550, "y": 90, "description": "The entire inverted index lives on one machine." }
+    ],
+    "edges": [
+      { "from": "client", "to": "broker" },
+      { "from": "broker", "to": "node" }
+    ]
+  },
+  "scaled": {
+    "nodes": [
+      { "id": "client", "label": "Client", "x": 110, "y": 110, "description": "Submits a search query." },
+      { "id": "broker", "label": "Broker", "x": 330, "y": 110, "description": "Scatters the query to every shard, since any shard might hold a match." },
+      { "id": "shard1", "label": "Shard 1", "x": 550, "y": 55, "description": "Complete inverted index over its own doc_id hash range." },
+      { "id": "shard2", "label": "Shard 2", "x": 550, "y": 110, "description": "Complete inverted index over its own doc_id hash range." },
+      { "id": "shard3", "label": "Shard N", "x": 550, "y": 165, "description": "Complete inverted index over its own doc_id hash range." }
+    ],
+    "edges": [
+      { "from": "client", "to": "broker" },
+      { "from": "broker", "to": "shard1" },
+      { "from": "broker", "to": "shard2" },
+      { "from": "broker", "to": "shard3" }
+    ]
+  },
+  "advanced": {
+    "nodes": [
+      { "id": "client", "label": "Client", "x": 110, "y": 110, "description": "Submits a search query." },
+      { "id": "broker", "label": "Broker", "x": 330, "y": 110, "description": "Routes to any healthy replica per shard, consulting shard health." },
+      { "id": "replicas1", "label": "Shard 1 Replicas", "x": 550, "y": 55, "description": "3 copies (A/B/C) placed via consistent hashing." },
+      { "id": "replicas2", "label": "Shard 2 Replicas", "x": 550, "y": 165, "description": "3 copies (A/B/C) placed via consistent hashing." },
+      { "id": "health", "label": "Shard Health Service", "x": 770, "y": 110, "description": "Tracks replica liveness and triggers rebalancing." }
+    ],
+    "edges": [
+      { "from": "client", "to": "broker" },
+      { "from": "broker", "to": "replicas1" },
+      { "from": "broker", "to": "replicas2" },
+      { "from": "broker", "to": "health" },
+      { "from": "health", "to": "broker" }
+    ]
+  }
+}

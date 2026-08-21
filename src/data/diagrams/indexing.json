@@ -1,0 +1,41 @@
+{
+  "basic": {
+    "nodes": [
+      { "id": "docs", "label": "Crawled Docs", "x": 110, "y": 90, "description": "Raw fetched pages ready to be processed." },
+      { "id": "tokenizer", "label": "Tokenizer", "x": 330, "y": 90, "description": "Splits page text into individual terms." },
+      { "id": "map", "label": "In-Memory Map", "x": 550, "y": 90, "description": "Single hash map from term to postings list, held on one machine." }
+    ],
+    "edges": [
+      { "from": "docs", "to": "tokenizer" },
+      { "from": "tokenizer", "to": "map" }
+    ]
+  },
+  "scaled": {
+    "nodes": [
+      { "id": "docs", "label": "Sharded Docs", "x": 110, "y": 110, "description": "Crawled corpus split across many machines for parallel processing." },
+      { "id": "mappers", "label": "Map Workers", "x": 330, "y": 55, "description": "Tokenize each doc shard into (term, doc_id, positions) tuples." },
+      { "id": "shuffle", "label": "Shuffle by Term", "x": 330, "y": 165, "description": "Groups tuples for the same term regardless of which mapper emitted them." },
+      { "id": "reducers", "label": "Reduce Workers", "x": 550, "y": 110, "description": "Merges grouped tuples into each term's final postings list." }
+    ],
+    "edges": [
+      { "from": "docs", "to": "mappers" },
+      { "from": "mappers", "to": "shuffle" },
+      { "from": "shuffle", "to": "reducers" }
+    ]
+  },
+  "advanced": {
+    "nodes": [
+      { "id": "newdocs", "label": "New Docs", "x": 110, "y": 55, "description": "Freshly crawled documents not yet in any segment." },
+      { "id": "segment", "label": "New Segment", "x": 330, "y": 55, "description": "Small immutable mini-index built just for this new batch." },
+      { "id": "oldsegments", "label": "Older Segments", "x": 110, "y": 165, "description": "Previously written segments, still queryable." },
+      { "id": "mergejob", "label": "Background Merge", "x": 330, "y": 165, "description": "Merges small segments into larger ones over time." },
+      { "id": "query", "label": "Query (merges segments)", "x": 550, "y": 110, "description": "Searches across all live segments and merges the results." }
+    ],
+    "edges": [
+      { "from": "newdocs", "to": "segment" },
+      { "from": "oldsegments", "to": "mergejob" },
+      { "from": "segment", "to": "query" },
+      { "from": "mergejob", "to": "query" }
+    ]
+  }
+}

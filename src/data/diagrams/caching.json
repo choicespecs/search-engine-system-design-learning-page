@@ -1,0 +1,39 @@
+{
+  "basic": {
+    "nodes": [
+      { "id": "client", "label": "Client", "x": 110, "y": 90, "description": "Submits a search query." },
+      { "id": "broker", "label": "Broker", "x": 330, "y": 90, "description": "Forwards every request straight through, even repeats." },
+      { "id": "shards", "label": "Scatter-Gather", "x": 550, "y": 90, "description": "Full index lookup across shards, every single time." }
+    ],
+    "edges": [
+      { "from": "client", "to": "broker" },
+      { "from": "broker", "to": "shards" }
+    ]
+  },
+  "scaled": {
+    "nodes": [
+      { "id": "client", "label": "Client", "x": 110, "y": 110, "description": "Submits a search query." },
+      { "id": "broker", "label": "Broker", "x": 330, "y": 110, "description": "Normalizes the query into a cache key before doing anything else." },
+      { "id": "redis", "label": "Redis Cache", "x": 550, "y": 55, "description": "Checked first; on a hit, returns immediately with no index lookup." },
+      { "id": "shards", "label": "Scatter-Gather", "x": 550, "y": 165, "description": "Runs only on a cache miss, then populates Redis with a TTL." }
+    ],
+    "edges": [
+      { "from": "client", "to": "broker" },
+      { "from": "broker", "to": "redis" },
+      { "from": "redis", "to": "shards" }
+    ]
+  },
+  "advanced": {
+    "nodes": [
+      { "id": "client", "label": "Client", "x": 110, "y": 110, "description": "Submits a search query." },
+      { "id": "edge", "label": "Edge / CDN Cache", "x": 310, "y": 110, "description": "Caches the hottest, most globally popular queries closest to the requester." },
+      { "id": "redis", "label": "Redis (jitter + coalescing)", "x": 550, "y": 55, "description": "TTL jitter avoids synchronized expiry; single-flight coalesces concurrent misses." },
+      { "id": "shards", "label": "Scatter-Gather", "x": 550, "y": 165, "description": "Only the single coalesced miss reaches here, not every concurrent request." }
+    ],
+    "edges": [
+      { "from": "client", "to": "edge" },
+      { "from": "edge", "to": "redis" },
+      { "from": "redis", "to": "shards" }
+    ]
+  }
+}
