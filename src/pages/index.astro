@@ -16,18 +16,11 @@ const grouped = (Object.keys(CATEGORY_META) as Category[]).map((category) => ({
 
 const core = [
   {
-    method: "CRAWL",
-    path: "background job — no client waits on this",
-    subsystem: "web-crawling",
-    subsystemLabel: "Web Crawling & URL Frontier",
-    why: "The discovery step. Nothing is searchable until some process has fetched it — every other subsystem exists to do something with what this one turns up.",
-  },
-  {
     method: "INDEX",
-    path: "background job — consumes crawled pages",
+    path: "background job — consumes changes from the database",
     subsystem: "indexing",
     subsystemLabel: "Indexing & the Inverted Index",
-    why: "The transform. Turns raw HTML into the one structure — term → documents — that makes a query answerable in milliseconds instead of a full scan.",
+    why: "The transform, and the discovery step in one. Turns documents already sitting in a database into the one structure — term → documents — that makes a query answerable in milliseconds instead of a full table scan.",
   },
   {
     method: "GET",
@@ -41,29 +34,29 @@ const core = [
 const later = [
   { label: "Sharding the index", path: "cross-cutting", subsystem: "sharding", subsystemLabel: "Sharding & the Distributed Index" },
   { label: "Caching", path: "cross-cutting", subsystem: "caching", subsystemLabel: "Caching Layer" },
-  { label: "Crawl politeness", path: "cross-cutting", subsystem: "rate-limiting", subsystemLabel: "Crawl Politeness & Rate Limiting" },
+  { label: "Indexing backpressure", path: "cross-cutting", subsystem: "rate-limiting", subsystemLabel: "Indexing Backpressure & Query Rate Limiting" },
   { label: "Autocomplete", path: "GET /api/suggest", subsystem: "autocomplete", subsystemLabel: "Autocomplete & Query Suggestions" },
 ];
 
 const outOfScope = [
   "Ads & sponsored results — an orthogonal auction and billing system layered on top of ranking.",
   "Personalized ranking from user history — a separate signals pipeline, not the base relevance problem.",
-  "Image, video, and map search — different content types need different crawlers and indexes entirely.",
-  "Spam/SEO-manipulation detection at web scale — worth naming as real, but a follow-up, not a first pass.",
+  "Image, video, and geospatial search — different content types need different indexes entirely.",
+  "Multi-tenant access control on documents — a separate authorization layer, not the base relevance problem.",
 ];
 
 const priorities = [
   {
     label: "Latency over freshness",
-    detail: "A query has to return in well under a second; the index being a few minutes (or hours) stale is usually fine — this asymmetry is why crawling/indexing and query serving can be built as separate systems with very different SLAs.",
+    detail: "A query has to return in well under a second; the index being a few seconds (or minutes) stale is usually fine — this asymmetry is why indexing and query serving can be built as separate systems with very different SLAs.",
   },
   {
     label: "Availability over completeness",
     detail: "Returning good-enough ranked results fast beats blocking on one slow shard to get a perfect answer — a search engine that occasionally omits one shard's results is fine; one that times out is not.",
   },
   {
-    label: "Politeness is non-negotiable",
-    detail: "The crawler is a guest on someone else's server — it must throttle itself per host (respecting crawl-delay and robots.txt) even when the system as a whole has far more capacity to crawl faster.",
+    label: "The database stays the source of truth",
+    detail: "The index is a derived, eventually-consistent projection of the database, not a second place data is written first — that's why CDC beats dual writes, and why backpressure on bulk indexing protects the cluster even when a burst of database changes arrives all at once.",
   },
 ];
 ---
@@ -72,10 +65,10 @@ const priorities = [
   <header class="intro">
     <h1>Search Engine System Design</h1>
     <p>
-      An interview-scoped walkthrough of how a web search engine's core
-      subsystems work — each one built up from the naive first-pass answer
-      to the scaled, production-shaped version, the way you'd actually talk
-      through it in a room.
+      An interview-scoped walkthrough of how a search engine over a
+      database-backed document corpus works — each subsystem built up from
+      the naive first-pass answer to the scaled, production-shaped version,
+      the way you'd actually talk through it in a room.
     </p>
   </header>
 
@@ -83,13 +76,13 @@ const priorities = [
     <p class="eyebrow">Minute one — before any subsystem</p>
     <h2>Scoping "Design a Search Engine"</h2>
     <p class="lede">
-      "Search engine" spans crawling the entire web, indexing it, ranking
-      results, autocomplete, spell-check, personalization, ads — far too
-      much for one session. An interview goes better with three: "I'll
-      start here — crawl pages, build an inverted index from them, and
-      serve a ranked query against that index. That's the whole pipeline in
-      miniature. I'll name what's missing and expand into it once we've
-      nailed this."
+      "Search engine" spans keeping an index in sync with a database,
+      ranking results, autocomplete, spell-check, personalization, ads —
+      far too much for one session. An interview goes better with two:
+      "I'll start here — build an inverted index from the documents already
+      in our database, and serve a ranked query against that index. That's
+      the whole pipeline in miniature. I'll name what's missing and expand
+      into it once we've nailed this."
     </p>
 
     <h3 class="section-label">The core — say this first</h3>
@@ -98,7 +91,7 @@ const priorities = [
         core.map((ep) => (
           <li>
             <div class="endpoint-head">
-              <span class={`method ${ep.method === "GET" ? "get" : ep.method === "CRAWL" ? "crawl" : "index"}`}>{ep.method}</span>
+              <span class={`method ${ep.method === "GET" ? "get" : "index"}`}>{ep.method}</span>
               <code class="path">{ep.path}</code>
             </div>
             <p class="why">
@@ -154,7 +147,7 @@ const priorities = [
     </div>
 
     <p class="vocalize">
-      <strong>How to open with this out loud:</strong> name the three core
+      <strong>How to open with this out loud:</strong> name the two core
       pieces of the pipeline before drawing a single box, say why each one
       earns its place, then rattle off the "expand on later" list in one
       breath — that's what signals you're scoping the problem deliberately,
@@ -275,11 +268,6 @@ const priorities = [
   .method.get {
     color: var(--color-accent-mint);
     background: color-mix(in srgb, var(--color-accent-mint) 12%, transparent);
-  }
-
-  .method.crawl {
-    color: var(--color-accent-amber);
-    background: color-mix(in srgb, var(--color-accent-amber) 12%, transparent);
   }
 
   .method.index {

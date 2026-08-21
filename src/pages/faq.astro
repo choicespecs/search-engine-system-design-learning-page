@@ -8,29 +8,30 @@ const groups = [
     items: [
       {
         q: "How do you scope this in the first five minutes?",
-        a: `Name the three-stage pipeline before drawing a single box — crawl
-        pages, build an inverted index from them, serve a ranked query
-        against that index — and say out loud why each stage earns its
-        place: one discovers content, one transforms it into something
-        queryable in milliseconds, one answers under a tight latency budget.
-        Then rattle off what you're deferring — sharding, caching, crawl
-        politeness, autocomplete — in one breath, and name 2–3 things
+        a: `Name the two-stage pipeline before drawing a single box — build
+        an inverted index from the documents already in the database, serve
+        a ranked query against that index — and say out loud why each stage
+        earns its place: one transforms rows into something queryable in
+        milliseconds, one answers under a tight latency budget. Then rattle
+        off what you're deferring — sharding, caching, indexing
+        backpressure, autocomplete — in one breath, and name 2–3 things
         explicitly out of scope, like ads or personalized ranking. Doing
         this unprompted is what separates "I'm scoping deliberately" from "I
         don't know where to start."`,
       },
       {
-        q: "How do you estimate scale — crawl rate, index size, and query QPS?",
+        q: "How do you estimate scale — document volume, index size, and query QPS?",
         a: `Talk through the arithmetic out loud instead of stating a
-        memorized number. For example: "Say we want to crawl 10 billion
-        pages a month — that's roughly 4,000 pages/second sustained. If each
-        page averages 2KB of postings after compression, the index is on
-        the order of tens of terabytes, which is why it has to be sharded
-        across many machines. Query volume might be 100K QPS at peak,
-        each with a latency budget under 200ms." The specific numbers
-        matter less than showing that crawl throughput, index size, and
-        query latency are three separate constraints that justify three
-        separate subsystems, not one blob called "the backend."`,
+        memorized number. For example: "Say the database holds 1 billion
+        documents and the change stream delivers 4,000 writes/second
+        sustained during a normal day. If each document averages 2KB of
+        postings after compression, the index is on the order of terabytes,
+        which is why it has to be sharded across many machines. Query volume
+        might be 100K QPS at peak, each with a latency budget under 200ms."
+        The specific numbers matter less than showing that write throughput,
+        index size, and query latency are three separate constraints that
+        justify three separate subsystems, not one blob called "the
+        backend."`,
       },
     ],
   },
@@ -67,17 +68,19 @@ const groups = [
         link: { href: "/subsystems/query-serving", label: "Query Serving & Ranking" },
       },
       {
-        q: "How do you keep the crawler from getting itself blocked or banned?",
-        a: `This is the politeness problem, and it's worth raising
-        unprompted. Respect each host's own robots.txt, including its
-        Crawl-delay directive, and back off further — dynamically — if a
-        host starts responding slowly or with errors, rather than crawling
-        at a fixed rate regardless of how the target site is behaving.
-        Partitioning the URL frontier by host is what makes this
-        enforceable in the first place: it guarantees no two fetcher workers
-        can hit the same host simultaneously, which a single shared queue
-        can't guarantee on its own.`,
-        link: { href: "/subsystems/web-crawling", label: "Web Crawling & URL Frontier" },
+        q: "How do you keep the search index consistent with the database without dual writes?",
+        a: `This is the sync problem, and it's worth raising unprompted.
+        Writing to the database and the search index in the same request
+        (dual writes) isn't atomic — a crash between the two leaves them
+        silently inconsistent, with no log to replay to catch it. The
+        production answer is Change Data Capture: a tool like Debezium
+        tails the database's own write-ahead log or binlog and emits an
+        event for every insert/update/delete, and an idempotent consumer
+        applies each one to the index via a bulk API. The database stays
+        the single source of truth; the index becomes a derived, replayable
+        projection of it instead of a second write the app has to remember
+        to make.`,
+        link: { href: "/subsystems/indexing", label: "Indexing & the Inverted Index" },
       },
       {
         q: "How do you make the index near-real-time instead of only fresh after a nightly rebuild?",
@@ -87,10 +90,11 @@ const groups = [
         indexing: write each new batch of documents as its own small
         immutable segment with its own mini-index, merge small segments
         into larger ones in the background over time, and have queries
-        search across all live segments and merge results. New documents
-        become searchable within minutes of being crawled instead of
-        waiting on the next full rebuild — this is the same approach
-        Lucene-based engines use in production.`,
+        search across all live segments and merge results. Combined with a
+        CDC-driven consumer, new or updated documents become searchable
+        within seconds of being written to the database instead of waiting
+        on the next full rebuild — this is the same approach Lucene-based
+        engines use in production.`,
         link: { href: "/subsystems/indexing", label: "Indexing & the Inverted Index" },
       },
     ],
@@ -123,16 +127,17 @@ const groups = [
         link: { href: "/subsystems/caching", label: "Caching Layer" },
       },
       {
-        q: "A page gets updated or removed on the web — how does that propagate through the pipeline?",
+        q: "A row gets updated or deleted in the database — how does that propagate to search results?",
         a: `There's an inherent lag baked into the design, and naming it
-        explicitly is the strong answer: the crawler has to recrawl the
-        page before anything downstream even knows it changed, the indexer
-        has to process the new version into a new segment, and any cached
-        query results referencing the old version stay stale until their
-        TTL expires. This is exactly why "latency over freshness" was named
-        as a priority during scoping — the system is deliberately built to
-        tolerate a page being a few minutes to a few hours out of date
-        rather than trying to guarantee instant propagation end to end.`,
+        explicitly is the strong answer: CDC has to capture the change from
+        the write-ahead log, the consumer has to process the event into a
+        new (or delete-marked) segment, and any cached query results
+        referencing the old version stay stale until their TTL expires.
+        This is exactly why "latency over freshness" was named as a
+        priority during scoping — the system is deliberately built to
+        tolerate a document being a few seconds to a few minutes out of
+        date rather than trying to guarantee instant propagation end to
+        end.`,
       },
     ],
   },
@@ -141,25 +146,26 @@ const groups = [
     items: [
       {
         q: "What would you monitor, and what would page someone?",
-        a: `Split it by pipeline stage: crawl health (fetch success rate,
-        per-host error rate, frontier queue depth), index freshness
-        (time-since-last-segment-merge, indexing lag behind the crawl), and
+        a: `Split it by pipeline stage: ingestion health (CDC consumer lag
+        behind the database's change stream, Kafka topic backlog, bulk-index
+        error rate), index freshness (time-since-last-segment-merge), and
         query-path latency (broker p99, per-shard timeout rate, cache hit
-        rate). A rising per-shard timeout rate or a growing indexing lag are
-        both leading indicators of trouble before users notice degraded
+        rate). A rising per-shard timeout rate or a growing CDC consumer lag
+        are both leading indicators of trouble before users notice degraded
         results — naming those specifically, instead of a generic "I'd
         monitor uptime," is what shows operational thinking.`,
       },
       {
-        q: "How do you rate-limit the crawler without it looking like abuse to the sites it's crawling?",
+        q: "How do you keep a large backfill or CDC replay from overwhelming the search cluster?",
         a: `Treat it as the same problem as API rate limiting, just pointed
-        outward instead of inward: a per-host token bucket whose refill
-        rate matches that host's own advertised Crawl-delay, so the crawler
-        never exceeds what the site itself has asked for. Enforcing this
-        per host (not globally) is the detail that matters — a global rate
-        limit would let the crawler burst against one small site just
-        because overall crawl volume across all hosts was under budget.`,
-        link: { href: "/subsystems/rate-limiting", label: "Crawl Politeness & Rate Limiting" },
+        inward instead of outward: a token bucket whose refill rate adapts
+        to the cluster's own reported write-queue depth and rejection rate,
+        so the indexer consumer never pushes bulk writes faster than the
+        cluster can actually absorb them. Backing off dynamically — instead
+        of assuming a fixed safe rate — is the detail that matters, since a
+        cluster's real bulk-write capacity varies with what else is
+        happening on it (merges, queries) at any given moment.`,
+        link: { href: "/subsystems/rate-limiting", label: "Indexing Backpressure & Query Rate Limiting" },
       },
       {
         q: "If you had another week, what would you build next?",
@@ -167,10 +173,10 @@ const groups = [
         design's current weakest assumption is. A strong version names
         something already flagged in this guide: real personalized ranking
         that folds in user history without blowing up the cache model,
-        finer-grained rebalancing for uneven shard load, or a real
-        spam/SEO-manipulation detection layer instead of assuming a clean
-        web. It shows you know your own design's edges rather than treating
-        it as finished.`,
+        finer-grained rebalancing for uneven shard load, or multi-tenant
+        access control on documents instead of assuming one flat corpus
+        everyone can see. It shows you know your own design's edges rather
+        than treating it as finished.`,
       },
     ],
   },

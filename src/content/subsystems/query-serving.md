@@ -2,15 +2,15 @@
 title: Query Serving & Ranking
 teaser: How do you take a query, find matching documents, and rank them by relevance in milliseconds?
 category: data-flow
-order: 3
+order: 2
 techChoices: ["BM25", "Scatter-Gather", "Learning to Rank", "Redis"]
 ---
 
 ## Overview
 
 This is the read, and the hard problem — the search-engine equivalent of
-Twitter's timeline read. Crawling and indexing can lag by minutes without
-anyone noticing; a search query cannot. Everything here is about answering
+Twitter's timeline read. Indexing can lag by minutes without anyone
+noticing; a search query cannot. Everything here is about answering
 "which documents match, ranked how" against an index that may be spread
 across hundreds of machines, inside a latency budget measured in tens of
 milliseconds.
@@ -66,10 +66,11 @@ Query ──▶ Scan All Documents ──▶ Filter Matches ──▶ Sort by Te
 ### Tradeoffs
 
 - **Pro**: No index infrastructure required at all — works on day one.
-- **Con**: A full scan over a web-scale corpus per query is many orders of
+- **Con**: A full scan over a large corpus per query is many orders of
   magnitude too slow to be usable.
-- **Con**: Raw term frequency is a poor relevance signal on its own — a page
-  that repeats "the" a thousand times would outrank a genuinely relevant one.
+- **Con**: Raw term frequency is a poor relevance signal on its own — a
+  document that repeats "the" a thousand times would outrank a genuinely
+  relevant one.
 
 ## Scaled Approach — Single-Node Inverted Index Lookup with BM25
 

@@ -1,43 +1,43 @@
 {
   "basic": {
     "nodes": [
-      { "id": "crawler", "label": "Crawler", "x": 110, "y": 60, "description": "Sleeps a fixed delay between requests to the same host." },
-      { "id": "host", "label": "Target Host", "x": 330, "y": 60, "description": "The site being crawled." },
+      { "id": "indexer", "label": "Indexer Consumer", "x": 110, "y": 60, "description": "Sleeps a fixed delay between bulk-index batches." },
+      { "id": "cluster", "label": "Search Cluster", "x": 330, "y": 60, "description": "The Lucene/Elasticsearch cluster receiving bulk writes." },
       { "id": "client", "label": "API Client", "x": 110, "y": 165, "description": "Calls the search API." },
       { "id": "api", "label": "API", "x": 330, "y": 165, "description": "In-memory request counter, resets every fixed window." }
     ],
     "edges": [
-      { "from": "crawler", "to": "host" },
+      { "from": "indexer", "to": "cluster" },
       { "from": "client", "to": "api" }
     ]
   },
   "scaled": {
     "nodes": [
-      { "id": "crawler", "label": "Crawler", "x": 110, "y": 60, "description": "Fetcher workers sharing one true per-host rate." },
+      { "id": "indexer", "label": "Indexer Partitions", "x": 110, "y": 60, "description": "Consumer partitions sharing one true bulk-write budget." },
       { "id": "client", "label": "API Client", "x": 110, "y": 165, "description": "Calls the search API." },
-      { "id": "redis", "label": "Redis (shared state)", "x": 330, "y": 110, "description": "Atomic sliding-window counters for both per-host crawl delay and per-client API limits." },
-      { "id": "host", "label": "Target Host", "x": 550, "y": 60, "description": "The site being crawled, now rate-limited consistently across all workers." },
+      { "id": "redis", "label": "Redis (shared state)", "x": 330, "y": 110, "description": "Atomic sliding-window counters for both the shared bulk-write throttle and per-client API limits." },
+      { "id": "cluster", "label": "Search Cluster", "x": 550, "y": 60, "description": "Receives bulk writes rate-limited consistently across all consumer partitions." },
       { "id": "api", "label": "API", "x": 550, "y": 165, "description": "Enforces the shared, consistent per-client limit." }
     ],
     "edges": [
-      { "from": "crawler", "to": "redis" },
-      { "from": "redis", "to": "host" },
+      { "from": "indexer", "to": "redis" },
+      { "from": "redis", "to": "cluster" },
       { "from": "client", "to": "redis" },
       { "from": "redis", "to": "api" }
     ]
   },
   "advanced": {
     "nodes": [
-      { "id": "crawler", "label": "Crawler", "x": 110, "y": 60, "description": "Fetcher workers drawing from a per-host token bucket." },
-      { "id": "bucket", "label": "Token Bucket (per host)", "x": 330, "y": 60, "description": "Refill rate matches that host's own advertised Crawl-delay." },
-      { "id": "host", "label": "Target Host", "x": 550, "y": 60, "description": "Crawled within its own stated budget, tolerating short bursts." },
+      { "id": "indexer", "label": "Indexer Consumer", "x": 110, "y": 60, "description": "Draws from a token bucket before each bulk-index batch." },
+      { "id": "bucket", "label": "Token Bucket", "x": 330, "y": 60, "description": "Refill rate adapts to the cluster's own reported queue depth and rejection rate." },
+      { "id": "cluster", "label": "Search Cluster", "x": 550, "y": 60, "description": "Written to within its own real capacity, tolerating short bursts." },
       { "id": "client", "label": "API Client", "x": 110, "y": 165, "description": "Calls the search API." },
       { "id": "edgelimiter", "label": "Edge Rate Limiter", "x": 330, "y": 165, "description": "Tiered token buckets — stricter limits for expensive endpoint types." },
       { "id": "api", "label": "API", "x": 550, "y": 165, "description": "Only ever sees traffic already within its tier's budget." }
     ],
     "edges": [
-      { "from": "crawler", "to": "bucket" },
-      { "from": "bucket", "to": "host" },
+      { "from": "indexer", "to": "bucket" },
+      { "from": "bucket", "to": "cluster" },
       { "from": "client", "to": "edgelimiter" },
       { "from": "edgelimiter", "to": "api" }
     ]
