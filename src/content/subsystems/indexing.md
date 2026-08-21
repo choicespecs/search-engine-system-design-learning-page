@@ -3,7 +3,7 @@ title: Indexing & the Inverted Index
 teaser: How do you turn crawled pages into a structure that answers "which documents contain this word" instantly?
 category: data-flow
 order: 2
-techChoices: ["Inverted Index", "MapReduce", "BM25", "Delta Encoding"]
+techChoices: ["Inverted Index", "MapReduce", "BM25", "Delta Encoding", "Lucene Segments", "CDC / Debezium"]
 ---
 
 ## Overview
@@ -149,6 +149,103 @@ Older Segments ──▶ Background Merge ─────────┘
   gains a thousand new inbound links) — they're a deliberate freshness/speed
   tradeoff, not free accuracy.
 
+## How Lucene / Elasticsearch Actually Build This
+
+The "Advanced Approach" above — immutable segments, delta-encoded postings,
+precomputed scores — isn't a simplification of what Lucene does; it's a
+description of what Lucene does. Elasticsearch (and OpenSearch, Solr) are
+both a distributed coordination layer wrapped around Lucene, which is the
+actual indexing engine underneath. Worth being precise about, since **it is
+not a hash map built over rows in a SQL table** — that mental model breaks
+down in two ways: a SQL table gives you *row → columns* (a forward index),
+which is the opposite of what a query needs, and a plain hash map can't do
+anything but exact-match lookups (no prefix/range queries, no sorted
+iteration), which is more than a term dictionary needs to support.
+
+**1. Analysis — text becomes terms.** Every field goes through an
+`Analyzer`: a tokenizer (split on whitespace/punctuation) followed by a
+chain of token filters (lowercase, stemming — "running" → "run", stop-word
+removal, synonym expansion). This is the step that turns
+`"The Quick Foxes"` into the term stream `[quick, fox]`, and it's what
+`Indexer.process` above is glossing over with the word "tokenizes."
+
+**2. Each segment is a small set of immutable files, not one hash map:**
+
+- **Term dictionary** — the sorted set of unique terms in that segment,
+  stored as a **finite state transducer (FST)**, not a hash table. An FST
+  shares common prefixes across terms (so `run`, `runner`, `running` share
+  storage) and — critically — supports ordered traversal and prefix
+  lookups, which a hash table structurally cannot do; that's what makes
+  wildcard and range queries possible at all.
+- **Postings lists** — per term, the doc IDs (and positions, for phrase
+  queries) that contain it, delta + variable-byte compressed as described
+  above.
+- **Doc values** — a separate *columnar* (forward-index) store per field,
+  built specifically for sorting and aggregations, since the postings list
+  only answers "which docs have this term," never "what's this doc's price
+  field."
+- **Stored fields** — a compressed row-oriented copy of the original field
+  values, kept only so a matched document's contents can be returned in
+  results.
+
+A segment, once written, is never mutated — an update is a delete-marker
+on the old doc ID plus an insert into a new segment, reconciled at merge
+time. That immutability is *why* the FST and compressed postings are safe
+to hold read-only in memory: nothing is ever appended to them in place.
+
+**3. Elasticsearch's contribution is distribution and near-real-time
+writes, not the indexing algorithm itself.** An Elasticsearch *index* is
+just several Lucene indices (shards) behind a routing layer. A write lands
+in an in-memory buffer and a **translog** (write-ahead log, for durability
+if the node crashes before the buffer is flushed); a periodic **refresh**
+(every 1s by default) opens that buffer as a new tiny, searchable segment —
+this is the "near" in near-real-time, distinct from the heavier `fsync`
+**commit** that makes a segment durable on disk. The background merge
+process from the Advanced Approach section is Lucene's `TieredMergePolicy`
+doing exactly what's described above.
+
+## Indexing Documents That Already Live in a Database
+
+Everything so far assumed the source was crawled HTML, but the same
+inverted index applies unchanged when the corpus is instead a table of
+documents you already own — support tickets, product listings, internal
+docs — with a SQL database as the system of record. `Indexer.process(doc_id,
+content)` doesn't care where `content` came from. What changes is the
+question upstream of it: **how do rows in the database become calls to the
+indexer, and stay in sync as those rows change?**
+
+- **Batch reindex** — periodically `SELECT * FROM documents` and bulk-index
+  the results. This is exactly the MapReduce-style Scaled Approach above,
+  just reading from a table instead of a crawl queue. Simple, but the index
+  is only ever as fresh as the last run, same tradeoff as before.
+- **Dual writes** — the application writes to the database and to the
+  search index in the same request path. Cheap to build, but not atomic: a
+  crash or timeout between the two writes leaves them silently
+  inconsistent, and there's no log to replay to catch it later. Rarely the
+  right answer past a prototype.
+- **Change Data Capture (CDC)** — a tool (e.g., **Debezium**) tails the
+  database's own write-ahead log or binlog (Postgres WAL, MySQL binlog) and
+  emits an event for every insert/update/delete, typically onto a Kafka
+  topic. A consumer applies each event to the search index via the bulk
+  API. This is the production-grade answer: the database stays the single
+  source of truth, indexing becomes an asynchronous projection off its
+  change stream instead of a second write the application has to remember
+  to make, and — because it reads committed changes off the log rather than
+  intercepting application code — nothing is missed even if a row is
+  updated by a bulk SQL script that never goes through the app at all.
+
+```
+Postgres/MySQL ──▶ WAL/binlog ──▶ CDC (Debezium) ──▶ Kafka topic ──▶ Indexer consumer ──▶ Bulk API ──▶ Segments
+```
+
+Two details matter once CDC is in the picture: index writes must be
+**idempotent** (upsert keyed by the same `doc_id` the database uses as
+primary key, since Kafka delivery is at-least-once and events can replay),
+and a **full reindex path has to exist independently** of the stream — to
+seed a brand-new index, or to recover if the index and database ever drift
+— by replaying the entire table through the same consumer logic rather than
+treating the stream as the only way data gets in.
+
 ## Tech Choices
 
 - **MapReduce / Spark** — the standard model for building an inverted index
@@ -158,7 +255,12 @@ Older Segments ──▶ Background Merge ─────────┘
 - **Delta + variable-byte encoding** — the standard compression scheme for
   postings lists of monotonically increasing doc IDs.
 - **Lucene-style segments** — the production-proven pattern for incremental,
-  near-real-time indexing without full rebuilds.
+  near-real-time indexing without full rebuilds. The term dictionary within
+  each segment is an **FST**, not a hash map — that's what enables prefix
+  and range queries alongside exact lookups.
+- **Change Data Capture (Debezium + Kafka)** — the standard way to keep a
+  search index in sync with a database of record without dual writes,
+  when documents originate from a database rather than a crawl.
 
 ## How to Vocalize This in an Interview
 
@@ -169,3 +271,10 @@ hash map to MapReduce only once "what if the index doesn't fit on one
 machine" comes up naturally, and bring up segments/incremental indexing as
 the direct answer to "how fresh is this index, really" rather than a fact
 recited on its own.
+
+If the interviewer's version of the problem is "search over documents we
+already store" rather than "search the web," say so explicitly and pivot
+straight to the CDC section: the indexing algorithm doesn't change, only the
+question of how documents *arrive* does, and naming Debezium/CDC over dual
+writes is the detail that signals you've actually run this in production
+rather than only read about inverted indexes.
