@@ -1,5 +1,6 @@
 ---
 import AppShell from "../layouts/AppShell.astro";
+import { withBase } from "../lib/url";
 ---
 
 <AppShell title="Requirements" description="Functional requirements, non-functional requirements, and data flow for designing a search engine.">
@@ -68,6 +69,37 @@ import AppShell from "../layouts/AppShell.astro";
       <li>A user submits a search query.</li>
       <li>The query-serving layer looks up matching postings, ranks them, and returns results.</li>
     </ol>
+
+    <h2>High-Level Design</h2>
+    <p>
+      With requirements set, sketch the minimal set of components that
+      satisfy them, wired directly to the endpoints above — not a generic
+      "backend" box.
+    </p>
+    <pre><code>Source Database ──▶ Change Stream (CDC) ──▶ Indexing Worker ──▶ Inverted Index (sharded)
+                                                                        ▲
+Client ──▶ Load Balancer ──▶ Query Service ──▶ fan out to shards ──────┘
+                                    │
+                                    ▼
+                                Ranking ──▶ Client</code></pre>
+
+    <h3>1. Searching — <code>GET /api/search?q=...</code></h3>
+    <p>
+      Client → Load Balancer → Query Service, which parses the query,
+      fans it out to every relevant Inverted Index shard, merges the
+      returned postings, ranks them, and returns the top results.{" "}
+      <a href={withBase("/subsystems/query-serving")} class="jump">Query Serving & Ranking →</a>
+    </p>
+
+    <h3>2. Keeping the Index in Sync — background, no client-facing endpoint</h3>
+    <p>
+      Changes to the source Database are captured by a change-data-capture
+      stream and queued; an Indexing Worker consumes each change,
+      tokenizes the updated document, and writes it into the correct
+      Inverted Index shard — entirely off the query path, so indexing
+      volume never competes with query latency.{" "}
+      <a href={withBase("/subsystems/indexing")} class="jump">Indexing & the Inverted Index →</a>
+    </p>
   </div>
 </AppShell>
 
@@ -129,5 +161,15 @@ import AppShell from "../layouts/AppShell.astro";
     display: flex;
     align-items: center;
     justify-content: center;
+  }
+
+  .prose .jump {
+    color: var(--color-accent-mint);
+    font-size: var(--text-sm);
+    white-space: nowrap;
+  }
+
+  .prose .jump:hover {
+    text-decoration: underline;
   }
 </style>
