@@ -1,0 +1,22 @@
+{
+  "nodes": [
+    { "id": "sourcedb", "label": "Source Database", "x": 90, "y": 60, "description": "The system of record for documents — indexing never writes here, only reads changes from it." },
+    { "id": "cdc", "label": "Change Stream (CDC)", "x": 330, "y": 60, "description": "Captures inserts/updates/deletes from the source database as an ordered stream, off the query path." },
+    { "id": "indexworker", "label": "Indexing Worker", "x": 570, "y": 60, "description": "Tokenizes and analyzes each changed document, then writes it into the correct index shard." },
+    { "id": "invertedindex", "label": "Inverted Index (Sharded)", "x": 810, "y": 60, "description": "Term → document postings, sharded so no single shard holds the entire corpus." },
+    { "id": "client", "label": "Client", "x": 90, "y": 220, "description": "Submits a search query and renders the ranked results." },
+    { "id": "lb", "label": "Load Balancer", "x": 330, "y": 220, "description": "Routes each query to an available Query Service instance." },
+    { "id": "queryservice", "label": "Query Service", "x": 570, "y": 220, "description": "Parses the query, fans it out to the relevant shards, and merges the returned postings." },
+    { "id": "ranking", "label": "Ranking", "x": 810, "y": 220, "description": "Scores and orders the merged postings before anything is returned to the client." }
+  ],
+  "edges": [
+    { "from": "sourcedb", "to": "cdc" },
+    { "from": "cdc", "to": "indexworker" },
+    { "from": "indexworker", "to": "invertedindex" },
+    { "from": "client", "to": "lb" },
+    { "from": "lb", "to": "queryservice" },
+    { "from": "queryservice", "to": "invertedindex" },
+    { "from": "queryservice", "to": "ranking" },
+    { "from": "ranking", "to": "client" }
+  ]
+}

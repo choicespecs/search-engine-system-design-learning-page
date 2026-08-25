@@ -1,6 +1,8 @@
 ---
 import AppShell from "../layouts/AppShell.astro";
+import OverviewDiagram from "../components/OverviewDiagram";
 import { withBase } from "../lib/url";
+import overviewDiagram from "../data/diagrams/high-level-design.json";
 ---
 
 <AppShell title="Requirements" description="Functional requirements, non-functional requirements, and data flow for designing a search engine.">
@@ -76,12 +78,7 @@ import { withBase } from "../lib/url";
       satisfy them, wired directly to the endpoints above — not a generic
       "backend" box.
     </p>
-    <pre><code>Source Database ──▶ Change Stream (CDC) ──▶ Indexing Worker ──▶ Inverted Index (sharded)
-                                                                        ▲
-Client ──▶ Load Balancer ──▶ Query Service ──▶ fan out to shards ──────┘
-                                    │
-                                    ▼
-                                Ranking ──▶ Client</code></pre>
+    <OverviewDiagram client:visible config={overviewDiagram} accent="var(--color-accent-mint)" accentGlow="var(--glow-mint)" />
 
     <h3>1. Searching — <code>GET /api/search?q=...</code></h3>
     <p>
