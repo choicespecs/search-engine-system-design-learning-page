@@ -1,4 +1,5 @@
 ---
+navLabel: "Indexing"
 title: Indexing & the Inverted Index
 teaser: How do you turn documents sitting in a database into a structure that answers "which documents contain this word" instantly?
 category: data-flow

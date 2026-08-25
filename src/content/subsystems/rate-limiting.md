@@ -1,4 +1,5 @@
 ---
+navLabel: "Rate Limiting"
 title: Indexing Backpressure & Query Rate Limiting
 teaser: How do you throttle bulk indexing so a write burst never overwhelms the search cluster, and protect the query API from abusive traffic?
 category: auxiliary

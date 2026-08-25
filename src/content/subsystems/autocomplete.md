@@ -1,4 +1,5 @@
 ---
+navLabel: "Autocomplete"
 title: Autocomplete & Query Suggestions
 teaser: How do you suggest completions for a partial query fast enough to update on every keystroke?
 category: auxiliary

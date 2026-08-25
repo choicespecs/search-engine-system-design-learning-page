@@ -1,4 +1,5 @@
 ---
+navLabel: "Caching"
 title: Caching Layer
 teaser: Search is read-heavy and popular queries repeat constantly — how does caching keep the index from being hit on every request?
 category: scaling

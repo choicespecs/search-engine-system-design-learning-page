@@ -1,4 +1,5 @@
 ---
+navLabel: "Query Serving"
 title: Query Serving & Ranking
 teaser: How do you take a query, find matching documents, and rank them by relevance in milliseconds?
 category: data-flow

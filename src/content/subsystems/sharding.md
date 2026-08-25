@@ -1,4 +1,5 @@
 ---
+navLabel: "Sharding"
 title: Sharding & the Distributed Index
 teaser: How do you split an index too large for one machine across many, and keep it available when one of them fails?
 category: scaling
